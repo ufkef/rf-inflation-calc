@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Калькулятор будущей инфляции РФ | ОФЗ-ИН</title>
+  <style>
+    :root {
+      --bg: #f8fafc;
+      --card: #ffffff;
+      --text: #0f172a;
+      --muted: #64748b;
+      --accent: #2563eb;
+      --border: #e2e8f0;
+      --green: #16a34a;
+    }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      margin: 0;
+      padding: 24px 16px;
+      line-height: 1.5;
+    }
+    .container {
+      max-width: 1000px;
+      margin: 0 auto;
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 24px;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.05);
+      margin-bottom: 20px;
+    }
+    h1 {
+      margin: 0 0 8px 0;
+      font-size: 24px;
+    }
+    .subtitle {
+      color: var(--muted);
+      margin: 0 0 20px 0;
+      font-size: 15px;
+    }
+    .metric-box {
+      display: inline-block;
+      background: #eff6ff;
+      border: 1px solid #bfdbfe;
+      border-radius: 10px;
+      padding: 14px 20px;
+      margin-bottom: 20px;
+    }
+    .metric-label {
+      font-size: 13px;
+      color: var(--muted);
+      margin-bottom: 4px;
+    }
+    .metric-value {
+      font-size: 28px;
+      font-weight: 700;
+      color: var(--accent);
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 14px;
+      overflow-x: auto;
+      display: block;
+    }
+    th, td {
+      padding: 12px 14px;
+      text-align: left;
+      border-bottom: 1px solid var(--border);
+      white-space: nowrap;
+    }
+    th {
+      background: #f1f5f9;
+      font-weight: 600;
+      color: #334155;
+    }
+    tr:hover td {
+      background: #f8fafc;
+    }
+    .highlight {
+      font-weight: 700;
+      color: var(--green);
+      font-size: 15px;
+    }
+    .info {
+      font-size: 14px;
+      color: #334155;
+    }
+    .footer {
+      text-align: center;
+      font-size: 13px;
+      color: var(--muted);
+      margin-top: 24px;
+    }
+    .footer a {
+      color: var(--accent);
+      text-decoration: none;
+    }
+    .status {
+      color: var(--muted);
+      font-size: 14px;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="card">
+      <h1>📈 Калькулятор будущей (вмененной) инфляции РФ</h1>
+      <p class="subtitle">
+        Расчет ожиданий рынка в реальном времени по котировкам <strong>Московской биржи</strong>
+        (сравнение доходностей инфляционных <strong>ОФЗ-ИН</strong> и классических <strong>ОФЗ-ПД</strong> по формуле Фишера).
+      </p>
+
+      <div id="metric-container" style="display:none;" class="metric-box">
+        <div class="metric-label">Средняя ожидаемая рынком инфляция</div>
+        <div class="metric-value" id="avg-inflation">—</div>
+      </div>
+
+      <div id="status" class="status">Загрузка актуальных котировок с Московской биржи...</div>
+
+      <table id="result-table" style="display:none;">
+        <thead>
+          <tr>
+            <th>ОФЗ-ИН (линкер)</th>
+            <th>Погашение</th>
+            <th>Лет до погашения</th>
+            <th>Реальная ставка (YTM ИН)</th>
+            <th>Эталон ОФЗ-ПД</th>
+            <th>Номинальная ставка (YTM ПД)</th>
+            <th>Ожидаемая инфляция</th>
+          </tr>
+        </thead>
+        <tbody id="table-body"></tbody>
+      </table>
+    </div>
+
+    <div class="card info">
+      <strong>ℹ️ Как читать таблицу:</strong>
+      <ul>
+        <li><strong>Реальная ставка (YTM ИН)</strong> — доходность инфляционной облигации <em>сверх</em> будущей инфляции.</li>
+        <li><strong>Номинальная ставка (YTM ПД)</strong> — доходность классической гособлигации с фиксированным купоном на близкий срок.</li>
+        <li><strong>Ожидаемая инфляция</strong> — среднегодовой рост цен, заложенный крупными участниками рынка в котировки бумаг на этот горизонт.</li>
+      </ul>
+    </div>
+
+    <div class="footer">
+      <strong>Автор проекта:</strong> Сергей Марков (@ufkef) •
+      <a href="https://gitflic.ru" target="_blank">Проект на GitFlic</a> •
+      Источник котировок: ISS API Московской биржи
+    </div>
+  </div>
+
+  <script>
+    const MOEX_URL = [
+      "https://", "iss", ".moex.com",
+      "/iss/engines/stock/markets/bonds/boards/TQOB/securities.json?iss.meta=off"
+    ].join("");
+
+    async function loadData() {
+      const statusEl = document.getElementById("status");
+      try {
+        const res = await fetch(MOEX_URL);
+        if (!res.ok) throw new Error("Ошибка HTTP: " + res.status);
+        const data = await res.json();
+
+        const secCols = data.securities.columns;
+        const secRows = data.securities.data;
+        const mktCols = data.marketdata.columns;
+        const mktRows = data.marketdata.data;
+
+        const mktYieldMap = {};
+        const idxMktSec = mktCols.indexOf("SECID");
+        const idxMktYld = mktCols.indexOf("YIELD");
+        mktRows.forEach(r => {
+          if (r[idxMktYld] && r[idxMktYld] > 0) {
+            mktYieldMap[r[idxMktSec]] = Number(r[idxMktYld]);
+          }
+        });
+
+        const idxSec = secCols.indexOf("SECID");
+        const idxName = secCols.indexOf("SHORTNAME");
+        const idxMat = secCols.indexOf("MATDATE");
+        const idxPrevY = secCols.indexOf("YIELDATPREVWAPRICE");
+
+        const now = new Date();
+        const ofzIn = [];
+        const ofzPd = [];
+
+        secRows.forEach(r => {
+          const secid = r[idxSec];
+          const name = r[idxName];
+          const matStr = r[idxMat];
+          const ytm = mktYieldMap[secid] || Number(r[idxPrevY]);
+
+          if (!matStr || !ytm || ytm <= 0) return;
+
+          const matDate = new Date(matStr);
+          const daysToMat = (matDate - now) / (1000 * 60 * 60 * 24);
+          if (daysToMat < 180) return;
+
+          const item = {
+            secid,
+            name,
+            matDate,
+            years: (daysToMat / 365.25).toFixed(1),
+            ytm
+          };
+
+          if (secid.startsWith("SU5200")) ofzIn.push(item);
+          else if (secid.startsWith("SU262")) ofzPd.push(item);
+        });
+
+        if (ofzIn.length === 0 || ofzPd.length === 0) {
+          statusEl.textContent = "Нет данных по торгам ОФЗ-ИН на данный момент.";
+          return;
+        }
+
+        ofzIn.sort((a, b) => a.matDate - b.matDate);
+
+        const tbody = document.getElementById("table-body");
+        let sumInf = 0;
+
+        ofzIn.forEach(bIn => {
+          let closestPd = ofzPd[0];
+          let minDiff = Math.abs(ofzPd[0].matDate - bIn.matDate);
+
+          ofzPd.forEach(bPd => {
+            const diff = Math.abs(bPd.matDate - bIn.matDate);
+            if (diff < minDiff) {
+              minDiff = diff;
+              closestPd = bPd;
+            }
+          });
+
+          const impliedInf = ((1 + closestPd.ytm / 100) / (1 + bIn.ytm / 100) - 1) * 100;
+          sumInf += impliedInf;
+
+          const tr = document.createElement("tr");
+          tr.innerHTML = `
+            <td>${bIn.name} (${bIn.secid})</td>
+            <td>${bIn.matDate.toLocaleDateString("ru-RU")}</td>
+            <td>${bIn.years}</td>
+            <td>${bIn.ytm.toFixed(2)}%</td>
+            <td>${closestPd.name} (${closestPd.secid})</td>
+            <td>${closestPd.ytm.toFixed(2)}%</td>
+            <td class="highlight">${impliedInf.toFixed(2)}%</td>
+          `;
+          tbody.appendChild(tr);
+        });
+
+        const avgInf = sumInf / ofzIn.length;
+        document.getElementById("avg-inflation").textContent = avgInf.toFixed(2) + "% годовых";
+        document.getElementById("metric-container").style.display = "inline-block";
+        document.getElementById("result-table").style.display = "table";
+        statusEl.style.display = "none";
+
+      } catch (err) {
+        statusEl.textContent = "Ошибка загрузки котировок с Мосбиржи: " + err.message;
+      }
+    }
+
+    loadData();
+  </script>
+</body>
+</html>
